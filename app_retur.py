@@ -93,3 +93,36 @@ st.markdown(
         transform: translateY(0) scale(0.98);
         background: #2B344A !important;
     }
+
+    /* DISABLED */
+    .stButton > button:disabled,
+    .stDownloadButton > button:disabled,
+    [data-testid="stFormSubmitButton"] > button:disabled {
+        opacity: 0.5 !important;
+        box-shadow: none !important;
+        transform: none;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- INISIALISASI STATE THEME ---
+if "theme" not in st.session_state:
+    st.session_state.theme = "Terang"
+
+# --- HELPERS ---
+def format_rp(val):
+    try:
+        return f"Rp {float(val):,.0f}"
+    except Exception:
+        return "Rp 0"
+
+def _num(val, default=0.0):
+    """Ubah ke float dengan aman. None / NaN / teks kosong / teks aneh -> default."""
+    try:
+        if val is None or pd.isna(val):
+            return float(default)
+        return float(val)
+    except Exception:
+        return float(default)

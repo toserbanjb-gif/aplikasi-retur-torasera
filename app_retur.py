@@ -875,6 +875,11 @@ def dialog_notifikasi_jatuh_tempo():
 # ==========================================
 WIB = datetime.timezone(datetime.timedelta(hours=7))
 
+# Suara adzan: letakkan file adzan.mp3 (dan opsional adzan_subuh.mp3) di folder "static" di samping app.py,
+# lalu aktifkan enableStaticServing di .streamlit/config.toml.
+# Jika file ada di tempat lain (link langsung ke file mp3), isi alamatnya di sini; kosongkan jika pakai folder static.
+ADZAN_URL_LUAR = ""
+
 # Jadwal cadangan (perkiraan) dipakai jika internet / API jadwal sholat tidak bisa diakses
 JADWAL_SHOLAT_CADANGAN = {
     "Subuh": "04:05",
@@ -925,6 +930,10 @@ KODE_JAM_SHOLAT = """
   <div id="tgl" style="font-size:11px;opacity:.7"></div>
   <div id="next" style="font-size:12px;font-weight:600;margin-top:4px"></div>
   <div id="daftar" style="font-size:10.5px;opacity:.75;margin-top:2px"></div>
+  <div style="margin-top:6px;display:flex;gap:6px">
+    <button id="btnSuara" style="font-size:11px;padding:3px 10px;border-radius:8px;border:1px solid #36415A;background:#36415A;color:#FFFFFF;cursor:pointer">Adzan: ON</button>
+    <button id="btnTes" style="font-size:11px;padding:3px 10px;border-radius:8px;border:1px solid #36415A;background:transparent;color:inherit;cursor:pointer">Tes suara</button>
+  </div>
 </div>
 <script>
 (function () {
@@ -936,6 +945,66 @@ KODE_JAM_SHOLAT = """
   var P = null;
   try { P = window.parent; var tes = P.document.body; } catch (e) { P = null; }
   var lokal = {};
+
+  // ---------- SUARA ADZAN ----------
+  var URL_LUAR = __ADZAN_URL_LUAR__;
+  var BASE = (P ? P.location.origin : '') + '/app/static/';
+  var ADZAN_JENDELA_DETIK = 120;   // adzan hanya diputar otomatis sampai 2 menit setelah waktu sholat
+  var adzanCoba = {};
+  var sedangTes = false;
+
+  function suaraAktif() {
+    try { return P.localStorage.getItem('adzan_aktif') !== '0'; } catch (e) { return true; }
+  }
+  function setSuara(v) {
+    try { P.localStorage.setItem('adzan_aktif', v ? '1' : '0'); } catch (e) {}
+  }
+  function hentikanAdzan() {
+    try {
+      var W = P || window;
+      if (W.__adzanAudio) { W.__adzanAudio.pause(); W.__adzanAudio.currentTime = 0; }
+    } catch (e) {}
+  }
+  // cb(true) jika suara berhasil mulai diputar, cb(false) jika file tidak ada / diblokir browser
+  function putarAdzan(nama, cb) {
+    var W = P || window;
+    hentikanAdzan();
+    var daftar = URL_LUAR ? [URL_LUAR]
+      : (nama === 'Subuh' ? [BASE + 'adzan_subuh.mp3', BASE + 'adzan.mp3'] : [BASE + 'adzan.mp3']);
+    var i = 0;
+    function coba() {
+      if (i >= daftar.length) { cb(false); return; }
+      var a = new W.Audio(daftar[i++]);
+      W.__adzanAudio = a;
+      var pr = a.play();
+      if (pr && pr.then) {
+        pr.then(function () { cb(true); }).catch(function (e) {
+          if (e && e.name === 'NotAllowedError') { cb(false); } else { coba(); }
+        });
+      } else { cb(true); }
+    }
+    coba();
+  }
+  function tambahTombolAdzan(nama, keyA) {
+    try {
+      var D = (P || window).document;
+      var ov = D.getElementById('sholat-overlay');
+      var card = ov && ov.firstChild;
+      if (!card || D.getElementById('adzan-tombol')) return;
+      var b = D.createElement('button');
+      b.id = 'adzan-tombol';
+      b.textContent = 'Putar Adzan';
+      b.style.cssText = 'background:#FFFFFF;color:#36415A;border:1px solid #36415A;border-radius:10px;' +
+        'padding:10px 22px;font-size:15px;font-weight:600;cursor:pointer;margin-right:8px;';
+      b.addEventListener('click', function () {
+        putarAdzan(nama, function (ok) {
+          if (ok) { setAck(keyA); b.textContent = 'Adzan diputar'; b.disabled = true; }
+          else { b.textContent = 'File adzan tidak ditemukan'; }
+        });
+      });
+      card.insertBefore(b, card.lastChild);
+    } catch (e) {}
+  }
 
   var fmtJam = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Jakarta', hour12: false,
@@ -1001,11 +1070,13 @@ KODE_JAM_SHOLAT = """
       'padding:10px 36px;font-size:15px;font-weight:600;cursor:pointer;';
     function tutup() {
       setAck(key);
+      hentikanAdzan();
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
     btn.addEventListener('click', tutup);
     // cadangan: tetap bisa ditutup walau iframe jam ini sudah dimuat ulang oleh Streamlit
     btn.setAttribute('onclick',
+      "try{if(window.__adzanAudio){window.__adzanAudio.pause();}}catch(e){}" +
       "try{localStorage.setItem('" + key + "','1');}catch(e){}" +
       "var o=document.getElementById('sholat-overlay');if(o&&o.parentNode){o.parentNode.removeChild(o);}");
 
@@ -1039,10 +1110,36 @@ KODE_JAM_SHOLAT = """
       var ts = detik(JADWAL[NAMA[i]]);
       if (n.det >= ts && n.det < ts + JENDELA_MENIT * 60) {
         var key = 'sholat_ack_' + n.tgl + '_' + NAMA[i];
+        var keyA = 'adzan_putar_' + n.tgl + '_' + NAMA[i];
+        if (suaraAktif() && n.det < ts + ADZAN_JENDELA_DETIK && !sudahAck(keyA) && !adzanCoba[keyA]) {
+          adzanCoba[keyA] = true;
+          (function (nm, kA) {
+            putarAdzan(nm, function (ok) {
+              if (ok) { setAck(kA); } else { tambahTombolAdzan(nm, kA); }
+            });
+          })(NAMA[i], keyA);
+        }
         if (!sudahAck(key)) { tampilPopup(NAMA[i], JADWAL[NAMA[i]], key); break; }
       }
     }
   }
+
+  var btnSuara = document.getElementById('btnSuara');
+  var btnTes = document.getElementById('btnTes');
+  function renderTombol() { btnSuara.textContent = 'Adzan: ' + (suaraAktif() ? 'ON' : 'OFF'); }
+  btnSuara.addEventListener('click', function () {
+    setSuara(!suaraAktif());
+    if (!suaraAktif()) { hentikanAdzan(); sedangTes = false; btnTes.textContent = 'Tes suara'; }
+    renderTombol();
+  });
+  btnTes.addEventListener('click', function () {
+    if (sedangTes) { hentikanAdzan(); sedangTes = false; btnTes.textContent = 'Tes suara'; return; }
+    putarAdzan('Dzuhur', function (ok) {
+      if (ok) { sedangTes = true; btnTes.textContent = 'Stop'; }
+      else { alert('Suara adzan tidak bisa diputar. Pastikan file static/adzan.mp3 ada dan enableStaticServing sudah aktif.'); }
+    });
+  });
+  renderTombol();
 
   tick();
   setInterval(tick, 1000);
@@ -1062,12 +1159,13 @@ def tampilkan_jam_sholat(gelap: bool = False):
         KODE_JAM_SHOLAT
         .replace("__JADWAL__", json.dumps(jadwal))
         .replace("__CATATAN__", json.dumps("" if dari_api else "jadwal perkiraan"))
+        .replace("__ADZAN_URL_LUAR__", json.dumps(ADZAN_URL_LUAR))
         .replace("__GELAP__", "true" if gelap else "false")
         .replace("__BG__", "#111A2E" if gelap else "#F8FAFC")
         .replace("__BORDER__", "#2B344A" if gelap else "#E2E8F0")
         .replace("__FG__", "#F8FAFC" if gelap else "#0F172A")
     )
-    components.html(kode, height=135)
+    components.html(kode, height=172)
 
 # --- HEADER ---
 head_c1, head_c_jam, head_c2 = st.columns([6, 4, 1.3])

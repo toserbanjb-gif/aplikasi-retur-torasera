@@ -21,7 +21,7 @@ import streamlit as st
 #  role "gudang" = menu terbatas (lihat MENU_PER_ROLE)
 # ======================================================
 USERS_BAWAAN = {
-    "admin":   {"nama": "Admin Gudang",   "role": "admin",  "password": "GANTI_PASSWORD_ADMIN"},
+    "admin":   {"nama": "Admin",   "role": "admin",  "password": "123456"},
     "gudang1": {"nama": "Petugas Gudang", "role": "gudang", "password": "GANTI_PASSWORD_GUDANG"},
 }
 

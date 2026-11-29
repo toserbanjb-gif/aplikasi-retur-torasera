@@ -948,6 +948,7 @@ KODE_JAM_SHOLAT = """
 
   // ---------- SUARA ADZAN ----------
   var URL_LUAR = __ADZAN_URL_LUAR__;
+  var AUDIO_DATA = __ADZAN_DATA__;
   var BASE = (P ? P.location.origin : '') + '/app/static/';
   var ADZAN_JENDELA_DETIK = 120;   // adzan hanya diputar otomatis sampai 2 menit setelah waktu sholat
   var adzanCoba = {};
@@ -970,7 +971,8 @@ KODE_JAM_SHOLAT = """
     var W = P || window;
     hentikanAdzan();
     var daftar = URL_LUAR ? [URL_LUAR]
-      : (nama === 'Subuh' ? [BASE + 'adzan_subuh.mp3', BASE + 'adzan.mp3'] : [BASE + 'adzan.mp3']);
+      : (nama === 'Subuh' ? [AUDIO_DATA.subuh, AUDIO_DATA.adzan, BASE + 'adzan.mp3'] : [AUDIO_DATA.adzan, BASE + 'adzan.mp3']);
+    daftar = daftar.filter(Boolean);
     var i = 0;
     function coba() {
       if (i >= daftar.length) { cb(false); return; }
@@ -1136,7 +1138,7 @@ KODE_JAM_SHOLAT = """
     if (sedangTes) { hentikanAdzan(); sedangTes = false; btnTes.textContent = 'Tes suara'; return; }
     putarAdzan('Dzuhur', function (ok) {
       if (ok) { sedangTes = true; btnTes.textContent = 'Stop'; }
-      else { alert('Suara adzan tidak bisa diputar. Pastikan file static/adzan.mp3 ada dan enableStaticServing sudah aktif.'); }
+      else { alert('Suara adzan tidak bisa diputar. Pastikan file adzan.mp3 ada di folder static (maksimal 8 MB) pada repo GitHub.'); }
     });
   });
   renderTombol();
@@ -1146,6 +1148,26 @@ KODE_JAM_SHOLAT = """
 })();
 </script>
 """
+
+@st.cache_resource(show_spinner=False)
+def muat_audio_adzan():
+    """Baca adzan.mp3 / adzan_subuh.mp3 (folder static atau folder yang sama dengan app) -> data URL base64.
+    Tidak butuh enableStaticServing. File lebih dari 8 MB dilewati agar halaman tidak berat."""
+    import base64
+    import os
+    folder_app = os.path.dirname(os.path.abspath(__file__))
+    hasil = {}
+    for kunci, nama in (("adzan", "adzan.mp3"), ("subuh", "adzan_subuh.mp3")):
+        for folder in (os.path.join(folder_app, "static"), folder_app):
+            path = os.path.join(folder, nama)
+            try:
+                if os.path.isfile(path) and os.path.getsize(path) <= 8 * 1024 * 1024:
+                    with open(path, "rb") as f:
+                        hasil[kunci] = "data:audio/mpeg;base64," + base64.b64encode(f.read()).decode("ascii")
+                    break
+            except Exception:
+                pass
+    return hasil
 
 def tampilkan_jam_sholat(gelap: bool = False):
     """Tampilkan jam WIB real-time + jadwal sholat. Popup muncul otomatis saat waktu sholat tiba."""
@@ -1160,6 +1182,7 @@ def tampilkan_jam_sholat(gelap: bool = False):
         .replace("__JADWAL__", json.dumps(jadwal))
         .replace("__CATATAN__", json.dumps("" if dari_api else "jadwal perkiraan"))
         .replace("__ADZAN_URL_LUAR__", json.dumps(ADZAN_URL_LUAR))
+        .replace("__ADZAN_DATA__", json.dumps(muat_audio_adzan()))
         .replace("__GELAP__", "true" if gelap else "false")
         .replace("__BG__", "#111A2E" if gelap else "#F8FAFC")
         .replace("__BORDER__", "#2B344A" if gelap else "#E2E8F0")

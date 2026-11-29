@@ -5,16 +5,9 @@
 #     from auth import wajib_login, logout, menu_diizinkan
 #     user = wajib_login()      # berhenti (st.stop) bila belum login
 #
-# Buat hash password (jalankan di terminal):
-#     python auth.py
-#
-# Daftar user disimpan di .streamlit/secrets.toml (BUKAN di kode):
-#     [users.admin]
-#     nama = "Admin Gudang"
-#     role = "admin"
-#     password_hash = "pbkdf2_sha256$..."
+# Akun ditulis langsung di USERS_BAWAAN di bawah.
+# PENTING: pastikan repo GitHub berstatus PRIVAT, karena password tertulis di file ini.
 
-import getpass
 import hashlib
 import hmac
 import os
@@ -22,31 +15,41 @@ import time
 
 import streamlit as st
 
+# ======================================================
+#  DAFTAR AKUN  (ganti username / nama / role / password)
+#  role "admin"  = semua menu
+#  role "gudang" = menu terbatas (lihat MENU_PER_ROLE)
+# ======================================================
+USERS_BAWAAN = {
+    "admin":   {"nama": "Admin Gudang",   "role": "admin",  "password": "GANTI_PASSWORD_ADMIN"},
+    "gudang1": {"nama": "Petugas Gudang", "role": "gudang", "password": "GANTI_PASSWORD_GUDANG"},
+}
+
 # ---------------- PENGATURAN ----------------
 IDLE_TIMEOUT_MENIT = 60       # otomatis logout jika tidak ada aktivitas
 MAKS_GAGAL = 5                # batas salah password berturut-turut
 DURASI_KUNCI_DETIK = 300      # lama akun dikunci setelah terlalu banyak salah (5 menit)
-ITERASI = 200_000             # kekuatan hash PBKDF2
+ITERASI = 200_000             # kekuatan hash PBKDF2 (untuk akun berbasis hash di Secrets)
 
 MENU_SEMUA = [
     "Home", "Input Retur", "List Retur", "Permintaan Barang",
     "Input Pembelian", "Data Supplier", "Laporan", "Pengaturan",
 ]
-# Ubah sesuai kebutuhan. Role yang tidak terdaftar di sini hanya mendapat "Home".
+# Role yang tidak terdaftar di sini hanya mendapat "Home".
 MENU_PER_ROLE = {
     "admin": MENU_SEMUA,
     "gudang": ["Home", "Input Retur", "List Retur", "Permintaan Barang"],
 }
 
 
-# ---------------- HASH PASSWORD ----------------
+# ---------------- HASH PASSWORD (opsional, untuk akun di Secrets) ----------------
 def buat_hash(password: str, iterasi: int = ITERASI) -> str:
     salt = os.urandom(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterasi)
     return f"pbkdf2_sha256${iterasi}${salt.hex()}${dk.hex()}"
 
 
-def _cek_password(password: str, hash_tersimpan: str) -> bool:
+def _cek_hash(password: str, hash_tersimpan: str) -> bool:
     try:
         algo, iterasi, salt_hex, hash_hex = str(hash_tersimpan).split("$")
         if algo != "pbkdf2_sha256":
@@ -59,17 +62,29 @@ def _cek_password(password: str, hash_tersimpan: str) -> bool:
         return False
 
 
-# hash palsu agar waktu proses sama walau username tidak ada
-_HASH_PALSU = buat_hash("palsu-" + os.urandom(8).hex(), iterasi=ITERASI)
+def _cek_password(password: str, data_user) -> bool:
+    """Cocokkan password dengan data user (teks biasa atau hash)."""
+    if not data_user:
+        # kerja palsu agar waktu respons mirip walau username tidak ada
+        hmac.compare_digest(b"x" * 16, password.encode("utf-8")[:16].ljust(16, b"y"))
+        return False
+    if data_user.get("password") is not None:
+        return hmac.compare_digest(
+            str(data_user["password"]).encode("utf-8"), password.encode("utf-8")
+        )
+    return _cek_hash(password, data_user.get("password_hash", ""))
 
 
 # ---------------- DATA USER ----------------
 def _ambil_users() -> dict:
+    users = {str(k).strip().lower(): dict(v) for k, v in USERS_BAWAAN.items()}
+    # akun tambahan dari Secrets (opsional) -> [users.nama] dengan password_hash
     try:
         raw = st.secrets.get("users", {})
-        return {str(k).strip().lower(): dict(v) for k, v in dict(raw).items()}
+        users.update({str(k).strip().lower(): dict(v) for k, v in dict(raw).items()})
     except Exception:
-        return {}
+        pass
+    return users
 
 
 # ---------------- PEMBATAS PERCOBAAN GAGAL (dibagi ke semua sesi) ----------------
@@ -142,10 +157,7 @@ def _halaman_login():
 
     users = _ambil_users()
     if not users:
-        st.error(
-            "Belum ada akun yang dikonfigurasi. Tambahkan bagian [users.<nama>] "
-            "di .streamlit/secrets.toml (lihat petunjuk di auth.py)."
-        )
+        st.error("Belum ada akun. Isi USERS_BAWAAN di auth.py.")
         return
 
     flash = st.session_state.pop("auth_flash", None)
@@ -171,10 +183,7 @@ def _halaman_login():
                 return
 
             data_user = users.get(uname)
-            hash_tersimpan = data_user.get("password_hash", "") if data_user else _HASH_PALSU
-            cocok = _cek_password(in_pass, hash_tersimpan)
-
-            if data_user and cocok:
+            if data_user and _cek_password(in_pass, data_user):
                 _reset_gagal(uname)
                 st.session_state["auth_user"] = {
                     "username": uname,
@@ -184,6 +193,7 @@ def _halaman_login():
                 st.session_state["auth_last"] = time.time()
                 st.rerun()
             else:
+                _cek_password(in_pass, None) if not data_user else None
                 _catat_gagal(uname)
                 st.error("Username atau password salah.")
 
@@ -206,13 +216,3 @@ def wajib_login() -> dict:
 
     _halaman_login()
     st.stop()
-
-
-if __name__ == "__main__":
-    p1 = getpass.getpass("Password baru: ")
-    p2 = getpass.getpass("Ulangi password: ")
-    if p1 != p2 or not p1:
-        print("Password tidak sama / kosong.")
-    else:
-        print("\nSalin ke secrets.toml sebagai password_hash:\n")
-        print(buat_hash(p1))

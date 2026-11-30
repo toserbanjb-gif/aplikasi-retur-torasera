@@ -183,8 +183,6 @@ def insert_with_optional_columns(table_name: str, payload: dict):
         return True, res
     except Exception as e:
         msg = str(e)
-        # contoh pesan: "Could not find the 'jenis_pajak' column of 'data_pembelian' in the schema cache"
-        # cari pola kolom yang tidak ada
         if "Could not find the '" in msg and "' column" in msg:
             try:
                 start = msg.index("Could not find the '") + len("Could not find the '")
@@ -226,7 +224,6 @@ def ambil_data_supplier(cari=""):
     try:
         data = _ambil_tabel("data_supplier")
         if not data:
-            # jika tidak ada data, kembalikan df kosong namun dengan kolom yang aman
             cols = ["id", "no_urut", "nama_supplier", "tagihan", "jenis_pajak", "sistem_bayar", "jatuh_tempo"]
             return pd.DataFrame(columns=cols)
         df = pd.DataFrame(data)
@@ -273,7 +270,6 @@ def ambil_data_pembelian(cari=""):
     try:
         data = _ambil_tabel("data_pembelian")
         if not data:
-            # kembalikan df kosong dengan kolom yang umum agar UI tidak pecah
             cols = ["id", "no_invoice", "nama_supplier", "total_tagihan", "tgl_datang", "jatuh_tempo", "status_lunas", "link_foto", "link_bayar", "link_faktur_pajak", "jenis_pajak"]
             return pd.DataFrame(columns=cols)
         df = pd.DataFrame(data)
@@ -292,7 +288,6 @@ def ambil_data_pembelian(cari=""):
         if "jatuh_tempo" in df.columns:
             df["jatuh_tempo"] = pd.to_datetime(df["jatuh_tempo"], errors="coerce").dt.date
 
-        # ensure new columns exist and default values
         if "link_foto" not in df.columns:
             df["link_foto"] = ""
         else:
@@ -311,7 +306,6 @@ def ambil_data_pembelian(cari=""):
             df["jenis_pajak"] = df["jenis_pajak"].fillna("Non PKP")
         if "status_lunas" not in df.columns:
             df["status_lunas"] = ""
-        # filter search
         if cari:
             kw = cari.lower()
             mask = pd.Series([False] * len(df), index=df.index)
@@ -766,10 +760,11 @@ def ambil_data_retur(filter_supplier="SEMUA SUPPLIER", filter_status="SEMUA STAT
 # ==========================================
 # CEK DUPLIKAT DATA RETUR
 # ==========================================
-def cek_retur_sudah_ada(kode, nama, exclude_id=None):
+def cek_retur_sudah_ada(kode, nama, tgl=None, exclude_id=None):
     """
-    Cek apakah kombinasi kode barang + nama barang sudah ada.
-    Perbandingan kode dan nama dibuat aman terhadap spasi dan huruf besar/kecil.
+    Duplikat = kode + nama + tanggal input yang sama.
+    Kode + nama sama tapi tanggal beda -> BUKAN duplikat (boleh disimpan).
+    Jika tgl=None, tanggal tidak ikut dicek.
     exclude_id dipakai saat EDIT agar baris yang sedang diedit tidak dianggap duplikat.
     """
     try:
@@ -790,6 +785,8 @@ def cek_retur_sudah_ada(kode, nama, exclude_id=None):
         if not response.data:
             return None
 
+        tgl_cari = str(tgl)[:10] if tgl is not None else None
+
         for data in response.data:
             if exclude_id is not None:
                 try:
@@ -802,14 +799,52 @@ def cek_retur_sudah_ada(kode, nama, exclude_id=None):
                 str(data.get("nama", "") or "").strip().lower().split()
             )
 
-            if nama_db == nama_cari:
-                return data
+            if nama_db != nama_cari:
+                continue
+
+            if tgl_cari is not None and str(data.get("tgl_input", ""))[:10] != tgl_cari:
+                continue  # tanggal beda -> bukan duplikat
+
+            return data
 
         return None
 
     except Exception as e:
         st.error(f"Gagal mengecek data retur: {e}")
         return None
+
+
+def cari_barang_by_kode(kode):
+    """Ambil data retur TERAKHIR untuk kode barang ini (untuk isi otomatis)."""
+    try:
+        res = (
+            supabase.table("barang_retur").select("*")
+            .eq("kode", str(kode).strip())
+            .order("id", desc=True).limit(1).execute()
+        )
+        return res.data[0] if res.data else None
+    except Exception:
+        return None
+
+
+def isi_otomatis_dari_kode():
+    """Dipanggil saat kode diisi lalu Enter / pindah kolom (cocok untuk scanner barcode).
+    Mengisi Nama, HPP, dan Supplier dari data terakhir. Semuanya tetap bisa diubah manual."""
+    ver = st.session_state.get("retur_form_ver", 0)
+    kode = str(st.session_state.get(f"f_kode_{ver}", "") or "").strip()
+    st.session_state["info_kode_retur"] = None
+    if not kode:
+        return
+    data = cari_barang_by_kode(kode)
+    if data:
+        st.session_state[f"f_nama_{ver}"] = str(data.get("nama", "") or "")
+        try:
+            st.session_state[f"f_hpp_{ver}"] = float(data.get("hpp") or 0)
+        except Exception:
+            pass
+        if data.get("supplier") in DAFTAR_SUPPLIER:
+            st.session_state[f"f_sup_{ver}"] = data.get("supplier")
+        st.session_state["info_kode_retur"] = data
 
 
 # ==========================================
@@ -849,8 +884,9 @@ def dialog_retur_sudah_ada(data_lama, qty_input=None):
 
     st.divider()
     st.warning(
-        "Data BARU tidak disimpan agar Qty retur tidak menjadi dobel. "
-        "Jika Qty perlu ditambah atau dikoreksi, silakan edit data yang sudah ada di menu List Retur."
+        "Data dengan Kode, Nama, dan Tanggal Input yang sama sudah ada, sehingga tidak disimpan agar Qty tidak dobel. "
+        "Jika ini retur di hari lain, ubah Tanggal Input. "
+        "Jika Qty perlu dikoreksi, edit data tersebut di menu List Retur."
     )
 
     st.markdown("**Pastikan Qty sesuai barang fisik/nota retur sebelum menyimpan perubahan.**")
@@ -1255,7 +1291,8 @@ elif menu_pilihan == "Input Retur":
     st.markdown("Input Barang Retur")
     st.markdown(
         "<p class='small-muted' style='margin-top:-10px'>"
-        "Masukkan barang retur baru. Sistem akan mengecek Kode + Nama agar data tidak dobel.</p>",
+        "Masukkan barang retur baru. Jika kode sudah pernah diinput, Nama, HPP, dan Supplier terisi otomatis "
+        "(HPP tetap bisa diubah). Data yang sama di tanggal berbeda tetap bisa disimpan sebagai retur baru.</p>",
         unsafe_allow_html=True
     )
 
@@ -1270,15 +1307,32 @@ elif menu_pilihan == "Input Retur":
         else:
             st.warning(flash[1])
 
+    # --- KODE di luar form supaya Nama/HPP/Supplier bisa terisi otomatis ---
+    f_kode = st.text_input(
+        "Kode Barcode / SKU",
+        placeholder="Scan / ketik kode lalu tekan Enter",
+        key=f"f_kode_{ver}",
+        on_change=isi_otomatis_dari_kode,
+    )
+
+    info_lama = st.session_state.get("info_kode_retur")
+    if info_lama and str(f_kode).strip() == str(info_lama.get("kode", "")).strip():
+        try:
+            hpp_info = format_rp(float(info_lama.get("hpp") or 0))
+        except Exception:
+            hpp_info = "-"
+        st.info(
+            f"Data sudah ada: **{info_lama.get('nama', '-')}** "
+            f"(retur terakhir {str(info_lama.get('tgl_input', '-'))[:10]}, "
+            f"Qty {info_lama.get('qty', 0)}, HPP {hpp_info}). "
+            "Nama, HPP, dan Supplier diisi otomatis dan masih bisa diubah. "
+            "Menyimpan akan menambah data retur baru."
+        )
+
     with st.form("form_input_retur", clear_on_submit=False):
         fc1, fc2, fc3 = st.columns(3)
 
         with fc1:
-            f_kode = st.text_input(
-                "Kode Barcode / SKU",
-                placeholder="Masukkan kode barang",
-                key=f"f_kode_{ver}"
-            )
             f_nama = st.text_input(
                 "Nama Barang",
                 placeholder="Masukkan nama barang",
@@ -1294,10 +1348,10 @@ elif menu_pilihan == "Input Retur":
             )
 
         with fc2:
+            # HPP bisa diubah manual walau sudah terisi otomatis dari kode
             f_hpp = st.number_input(
                 "Harga HPP (Rp)",
                 min_value=0.0,
-                value=0.0,
                 step=100.0,
                 key=f"f_hpp_{ver}"
             )
@@ -1345,10 +1399,11 @@ elif menu_pilihan == "Input Retur":
             st.warning("HPP tidak boleh minus!")
         else:
             try:
-                # CEK DUPLIKAT SEBELUM INSERT
+                # CEK DUPLIKAT (kode + nama + tanggal) SEBELUM INSERT
                 data_lama = cek_retur_sudah_ada(
                     kode_input,
-                    nama_input
+                    nama_input,
+                    tgl=f_tgl
                 )
 
                 if data_lama is not None:
@@ -1387,6 +1442,7 @@ elif menu_pilihan == "Input Retur":
                                 f"Kode: {kode_input} | Qty: {qty_input} PCS"
                             )
                             st.session_state["retur_form_ver"] = ver + 1
+                            st.session_state["info_kode_retur"] = None
                             rerun_app()
                         else:
                             st.error(
@@ -1398,6 +1454,7 @@ elif menu_pilihan == "Input Retur":
                         # tersimpan, tapi ada kolom opsional yang tidak ada di tabel
                         st.session_state["flash_retur"] = ("warning", str(resp))
                         st.session_state["retur_form_ver"] = ver + 1
+                        st.session_state["info_kode_retur"] = None
                         rerun_app()
                     else:
                         # GAGAL: tampilkan error asli, isian TIDAK dikosongkan
@@ -1528,12 +1585,13 @@ elif menu_pilihan == "List Retur":
                         duplikat_edit = cek_retur_sudah_ada(
                             kode_edit,
                             nama_edit,
+                            tgl=str(orig.get("tgl_input", ""))[:10],
                             exclude_id=int(row["id"])
                         )
 
                         if duplikat_edit is not None:
                             st.error(
-                                f"ID {row['id']}: Kode + Nama barang sudah ada pada ID {duplikat_edit.get('id')}. "
+                                f"ID {row['id']}: Kode + Nama + Tanggal sudah ada pada ID {duplikat_edit.get('id')}. "
                                 "Perubahan tidak disimpan agar data tidak dobel."
                             )
                             continue
@@ -2188,7 +2246,6 @@ elif menu_pilihan == "Input Pembelian":
                             st.success("Data pembelian berhasil disimpan!")
                             rerun_app()
                         else:
-                            # resp bisa berupa pesan peringatan kalau kolom dihapus saat insert
                             st.warning(str(resp))
                             rerun_app()
                     except Exception as e:

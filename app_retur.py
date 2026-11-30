@@ -316,6 +316,10 @@ def ambil_data_pembelian(cari=""):
                 mask = mask | df["no_invoice"].astype(str).str.lower().str.contains(kw, na=False)
             if "status_lunas" in df.columns:
                 mask = mask | df["status_lunas"].astype(str).str.lower().str.contains(kw, na=False)
+            # kolom rekening / referensi (jika ada di tabel) ikut dicari, mis. nama pemilik rekening
+            for kol_extra in df.columns:
+                if "rekening" in kol_extra or "referensi" in kol_extra:
+                    mask = mask | df[kol_extra].astype(str).str.lower().str.contains(kw, na=False, regex=False)
 
             # --- PENCARIAN NOMINAL TOTAL TAGIHAN ---
             # Boleh diketik "1763843", "1.763.843", "1,763,843", atau "Rp 1.763.843".
@@ -2174,7 +2178,7 @@ elif menu_pilihan == "Input Pembelian":
         with st.form("form_input_pembelian", clear_on_submit=True):
             ic1, ic2 = st.columns(2)
             with ic1:
-                i_invoice = st.text_input("Nomor Invoice / Faktur")
+                i_invoice = st.text_input("Nomor Faktur / Atas Nama Rekening")
                 i_supplier = st.selectbox("Nama Supplier", DAFTAR_SUPPLIER, key="inv_sup_baru")
                 i_tagihan = st.number_input("Total Tagihan / Nilai Faktur (Rp)", min_value=0.0, value=0.0, step=1000.0)
                 i_jenis_pajak = st.selectbox("Jenis Pajak", ["Non PKP", "PKP"], index=0)
@@ -2195,7 +2199,7 @@ elif menu_pilihan == "Input Pembelian":
             submit_inv = st.form_submit_button("Simpan Data Pembelian", type="primary")
             if submit_inv:
                 if not i_invoice:
-                    st.warning("Nomor invoice tidak boleh kosong!")
+                    st.warning("Nomor faktur / atas nama rekening tidak boleh kosong!")
                 else:
                     try:
                         public_url_nota = ""
@@ -2267,7 +2271,7 @@ elif menu_pilihan == "Input Pembelian":
         if df_inv_view.empty:
             st.info("Belum ada data pembelian untuk diedit.")
         else:
-            pilihan_data = df_inv_view.apply(lambda row: f"ID: {row.get('id', '')} | Inv: {row.get('no_invoice', '')} | {row.get('nama_supplier','')}", axis=1).tolist()
+            pilihan_data = df_inv_view.apply(lambda row: f"ID: {row.get('id', '')} | Faktur/A.N: {row.get('no_invoice', '')} | {row.get('nama_supplier','')}", axis=1).tolist()
             selected_str = st.selectbox("Pilih Data Pembelian yang ingin di-Edit/Hapus", pilihan_data)
 
             if selected_str:
@@ -2283,7 +2287,7 @@ elif menu_pilihan == "Input Pembelian":
                 with st.form("form_edit_pembelian"):
                     ec1, ec2 = st.columns(2)
                     with ec1:
-                        e_invoice = st.text_input("Nomor Invoice / Faktur", value=str(data_terpilih.get("no_invoice", "")))
+                        e_invoice = st.text_input("Nomor Faktur / Atas Nama Rekening", value=str(data_terpilih.get("no_invoice", "")))
                         sup_idx = DAFTAR_SUPPLIER.index(data_terpilih.get("nama_supplier")) if data_terpilih.get("nama_supplier") in DAFTAR_SUPPLIER else 0
                         e_supplier = st.selectbox("Nama Supplier", DAFTAR_SUPPLIER, index=sup_idx, key="edit_sup")
                         e_tagihan = st.number_input("Total Tagihan / Nilai Faktur (Rp)", min_value=0.0, value=float(data_terpilih.get("total_tagihan", 0) or 0), step=1000.0)
@@ -2437,8 +2441,8 @@ elif menu_pilihan == "Input Pembelian":
     fc_inv1, fc_inv2, fc_inv3 = st.columns(3)
     with fc_inv1:
         cari_inv = st.text_input(
-            "Cari (No Invoice / Nama Supplier / Nominal Total Tagihan)",
-            placeholder="Contoh: 028302026, Arta, atau 1763843 / 1.763.843",
+            "Cari (No Faktur / Atas Nama Rekening / Nama Supplier / Nominal Total Tagihan)",
+            placeholder="Contoh: 028302026, nama pemilik rekening, Arta, atau 1763843 / 1.763.843",
         )
     with fc_inv2:
         filter_tgl_tipe = st.selectbox("Filter Berdasarkan Tanggal", ["Tanpa Filter Tanggal", "Tanggal Datang", "Jatuh Tempo"])
@@ -2466,7 +2470,7 @@ elif menu_pilihan == "Input Pembelian":
             df_inv_filtered,
             column_config={
                 "id": st.column_config.NumberColumn("ID", width="small"),
-                "no_invoice": st.column_config.TextColumn("No Invoice", width="medium"),
+                "no_invoice": st.column_config.TextColumn("No Faktur / Atas Nama Rekening", width="large"),
                 "nama_supplier": st.column_config.TextColumn("Supplier", width="large"),
                 "jenis_pajak": st.column_config.TextColumn("Jenis Pajak", width="small"),
                 "total_tagihan": st.column_config.NumberColumn("Total Tagihan (Rp)", format="Rp %d", width="medium"),

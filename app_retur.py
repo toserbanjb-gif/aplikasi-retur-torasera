@@ -1,5 +1,6 @@
 # app.py
 import datetime
+import re
 from io import BytesIO
 import html
 import pandas as pd
@@ -307,7 +308,7 @@ def ambil_data_pembelian(cari=""):
         if "status_lunas" not in df.columns:
             df["status_lunas"] = ""
         if cari:
-            kw = cari.lower()
+            kw = str(cari).strip().lower()
             mask = pd.Series([False] * len(df), index=df.index)
             if "nama_supplier" in df.columns:
                 mask = mask | df["nama_supplier"].astype(str).str.lower().str.contains(kw, na=False)
@@ -315,6 +316,15 @@ def ambil_data_pembelian(cari=""):
                 mask = mask | df["no_invoice"].astype(str).str.lower().str.contains(kw, na=False)
             if "status_lunas" in df.columns:
                 mask = mask | df["status_lunas"].astype(str).str.lower().str.contains(kw, na=False)
+
+            # --- PENCARIAN NOMINAL TOTAL TAGIHAN ---
+            # Boleh diketik "1763843", "1.763.843", "1,763,843", atau "Rp 1.763.843".
+            # Hanya aktif jika kata kunci (setelah dibersihkan dari Rp, spasi, titik, koma) berupa angka saja.
+            kw_angka = re.sub(r"rp|[\s.,]", "", kw)
+            if kw_angka.isdigit() and "total_tagihan" in df.columns:
+                nominal_str = df["total_tagihan"].round(0).astype("int64").astype(str)
+                mask = mask | nominal_str.str.contains(kw_angka, na=False, regex=False)
+
             df = df[mask]
         return df
     except Exception:
@@ -2426,7 +2436,10 @@ elif menu_pilihan == "Input Pembelian":
     # --- FILTER PENCARIAN & TABEL VIEW ---
     fc_inv1, fc_inv2, fc_inv3 = st.columns(3)
     with fc_inv1:
-        cari_inv = st.text_input("Cari (No Invoice / Nama Supplier)")
+        cari_inv = st.text_input(
+            "Cari (No Invoice / Nama Supplier / Nominal Total Tagihan)",
+            placeholder="Contoh: 028302026, Arta, atau 1763843 / 1.763.843",
+        )
     with fc_inv2:
         filter_tgl_tipe = st.selectbox("Filter Berdasarkan Tanggal", ["Tanpa Filter Tanggal", "Tanggal Datang", "Jatuh Tempo"])
     with fc_inv3:

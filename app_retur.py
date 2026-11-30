@@ -565,6 +565,7 @@ DAFTAR_SUPPLIER = [
     "PT ARTABOGA (Hanif)",
     "PT. PANGAN LESTARI (Ratna)",
     "SINAR SURYA SUKSES (Adhit)",
+    "PT SURYA MADISTRINDO",
     "PT Borwita Citra Prima (Listin)",
     "PT. SINAR NIAGA SEJAHTERA (Angga)",
     "PT SINARMAS DISTRIBUSI NUSANTARA (Mathias)",

@@ -1384,7 +1384,7 @@ elif menu_pilihan == "Input Retur":
             f_supplier = st.selectbox("Supplier", DAFTAR_SUPPLIER, key=f"f_sup_{ver}")
             f_status = st.selectbox(
                 "Status Retur",
-                ["Pengajuan", "Sedang Diproses", "Sukses"],
+                ["Pengajuan", "Barang sudah dibawa pegiriman", "Sukses"],
                 key=f"f_status_{ver}"
             )
             f_tgl = st.date_input(

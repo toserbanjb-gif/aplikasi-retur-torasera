@@ -1502,7 +1502,7 @@ elif menu_pilihan == "List Retur":
         opsi_supp_filter = ["SEMUA SUPPLIER"] + DAFTAR_SUPPLIER
         pilih_sup_filter = st.selectbox("Filter Supplier", opsi_supp_filter)
     with fl_c2:
-        pilih_status_filter = st.selectbox("Filter Status", ["SEMUA STATUS", "Pengajuan", "Sedang Diproses", "Sukses"])
+        pilih_status_filter = st.selectbox("Filter Status", ["SEMUA STATUS", "Pengajuan", "Barang Sudah di Bawa Pengiriman", "Sukses"])
     with fl_c3:
         cari_retur_input = st.text_input("Cari Data Retur (Kode / Nama / Keterangan)")
 
@@ -1560,7 +1560,7 @@ elif menu_pilihan == "List Retur":
                 "ket": st.column_config.SelectboxColumn("Keterangan", options=["ED", "Rusak", "Salah PO", "Lebih Bayar", "Lainnya"], required=True, width="small"),
                 "ed": st.column_config.TextColumn("Tanggal ED", width="small"),
                 "supplier": st.column_config.SelectboxColumn("Supplier", options=DAFTAR_SUPPLIER, required=True, width="large"),
-                "status": st.column_config.SelectboxColumn("Status", options=["Pengajuan", "Sedang Diproses", "Sukses"], required=True, width="medium"),
+                "status": st.column_config.SelectboxColumn("Status", options=["Pengajuan", "Barang Sudah dibawa Pengiriman", "Sukses"], required=True, width="medium"),
                 "tgl_input": st.column_config.TextColumn("Tanggal Input", width="small", disabled=True),
                 "link_bukti_nota": st.column_config.LinkColumn("Bukti Nota", display_text="Lihat Nota", width="small", disabled=True),
             },

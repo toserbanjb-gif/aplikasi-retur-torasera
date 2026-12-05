@@ -110,6 +110,87 @@ if "theme" not in st.session_state:
     st.session_state.theme = "Terang"
 
 # ==========================================
+# ANIMASI LOADING: ORANG NAIK SEPEDA
+# ==========================================
+st.markdown(
+    """
+    <style>
+    .loading-sepeda-wrap {
+        position: relative;
+        width: 100%;
+        max-width: 420px;
+        height: 110px;
+        margin: 12px auto;
+        overflow: hidden;
+        color: #36415A;
+        border-bottom: 3px solid currentColor;
+    }
+    .loading-sepeda-wrap .sepeda {
+        position: absolute;
+        bottom: 4px;
+        left: -90px;
+        width: 80px;
+        animation: sepeda-jalan 3.2s linear infinite;
+    }
+    .loading-sepeda-wrap .roda {
+        transform-origin: center;
+        transform-box: fill-box;
+        animation: roda-putar 0.6s linear infinite;
+    }
+    .loading-sepeda-wrap .kaki {
+        transform-origin: 50px 52px;
+        animation: kaki-kayuh 0.6s linear infinite;
+    }
+    .loading-sepeda-wrap .badan {
+        animation: badan-goyang 0.6s ease-in-out infinite;
+    }
+    .loading-teks { text-align:center; font-size:13px; color:#64748B; margin-top:-4px; }
+    .loading-teks span { animation: titik-kedip 1.2s infinite; }
+    .loading-teks span:nth-child(2) { animation-delay: .2s; }
+    .loading-teks span:nth-child(3) { animation-delay: .4s; }
+
+    @keyframes sepeda-jalan { from { left: -90px; } to { left: 105%; } }
+    @keyframes roda-putar   { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes kaki-kayuh   { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes badan-goyang { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+    @keyframes titik-kedip  { 0%,80%,100% { opacity: .2; } 40% { opacity: 1; } }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+_SVG_SEPEDA_RAW = """
+<svg class="sepeda" viewBox="0 0 100 70" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <g class="roda"><circle cx="20" cy="52" r="14"/><line x1="20" y1="38" x2="20" y2="66"/><line x1="6" y1="52" x2="34" y2="52"/></g>
+  <g class="roda"><circle cx="80" cy="52" r="14"/><line x1="80" y1="38" x2="80" y2="66"/><line x1="66" y1="52" x2="94" y2="52"/></g>
+  <polyline points="20,52 38,30 70,30 80,52"/>
+  <polyline points="38,30 50,52 70,30"/>
+  <line x1="34" y1="26" x2="42" y2="26"/>
+  <polyline points="70,30 68,20 76,20"/>
+  <g class="kaki"><line x1="50" y1="52" x2="50" y2="60"/><circle cx="50" cy="62" r="2" fill="currentColor"/></g>
+  <g class="badan">
+    <circle cx="44" cy="8" r="6"/>
+    <line x1="42" y1="15" x2="38" y2="28"/>
+    <polyline points="42,17 58,20 70,20"/>
+    <polyline points="38,28 50,40 50,52"/>
+  </g>
+</svg>
+"""
+# dijadikan satu baris supaya tidak terbaca sebagai blok kode oleh markdown
+SVG_SEPEDA = " ".join(_SVG_SEPEDA_RAW.split())
+
+
+def tampil_loading_sepeda(teks="Memuat data"):
+    """Tampilkan animasi orang naik sepeda. Kembalikan placeholder; hapus dengan ph.empty()."""
+    ph = st.empty()
+    ph.markdown(
+        f"<div class='loading-sepeda-wrap'>{SVG_SEPEDA}</div>"
+        f"<div class='loading-teks'>{html.escape(str(teks))}<span>.</span><span>.</span><span>.</span></div>",
+        unsafe_allow_html=True,
+    )
+    return ph
+
+# ==========================================
 # LOGIN (wajib login sebelum menu apa pun tampil)
 # ==========================================
 from auth import wajib_login, logout, menu_diizinkan
@@ -165,12 +246,20 @@ supabase = init_supabase()
 
 # --- CACHE DATA TABEL (supaya pindah menu tidak menarik ulang data dari Supabase) ---
 @st.cache_data(ttl=60, show_spinner=False)
-def _ambil_tabel(nama_tabel: str):
+def _ambil_tabel_cache(nama_tabel: str):
     return supabase.table(nama_tabel).select("*").execute().data
+
+def _ambil_tabel(nama_tabel: str):
+    """Ambil data tabel (pakai cache). Animasi sepeda tampil selama data diambil."""
+    ph = tampil_loading_sepeda(f"Mengambil data {nama_tabel}")
+    try:
+        return _ambil_tabel_cache(nama_tabel)
+    finally:
+        ph.empty()
 
 def rerun_app():
     """Buang cache data lalu rerun. Dipakai setelah simpan / edit / hapus data."""
-    _ambil_tabel.clear()
+    _ambil_tabel_cache.clear()
     st.rerun()
 
 # --- HELPER: coba insert/update dengan fallback jika terjadi error kolom tidak ada ---
@@ -538,6 +627,8 @@ if st.session_state.theme == "Gelap":
         [data-testid="stSidebar"] { background-color: #111A2E; }
         [data-testid="stHeader"] { background: transparent; }
         .stButton>button, .stDownloadButton>button, [data-testid="stFormSubmitButton"]>button { border-color: #5B6A8C !important; }
+        .loading-sepeda-wrap { color: #F8FAFC; }
+        .loading-teks { color: #CBD5E1; }
         </style>
     ''', unsafe_allow_html=True)
     plotly_template = "plotly_dark"
@@ -1415,6 +1506,7 @@ elif menu_pilihan == "Input Retur":
         elif float(f_hpp) < 0:
             st.warning("HPP tidak boleh minus!")
         else:
+            ph_load = tampil_loading_sepeda("Menyimpan data retur")
             try:
                 # CEK DUPLIKAT (kode + nama + tanggal) SEBELUM INSERT
                 data_lama = cek_retur_sudah_ada(
@@ -1424,6 +1516,7 @@ elif menu_pilihan == "Input Retur":
                 )
 
                 if data_lama is not None:
+                    ph_load.empty()
                     dialog_retur_sudah_ada(
                         data_lama,
                         qty_input=qty_input
@@ -1448,6 +1541,7 @@ elif menu_pilihan == "Input Retur":
                         "barang_retur",
                         payload_retur
                     )
+                    ph_load.empty()
 
                     if success:
                         rows = getattr(resp, "data", None)
@@ -1478,6 +1572,7 @@ elif menu_pilihan == "Input Retur":
                         st.error(f"Data TIDAK tersimpan ke database. Penyebab: {resp}")
 
             except Exception as e:
+                ph_load.empty()
                 st.error(f"Gagal menyimpan data retur: {e}")
 
     st.divider()
@@ -1540,7 +1635,11 @@ elif menu_pilihan == "List Retur":
 
     if not df_retur_view.empty:
         safe_name = pilih_sup_filter.replace(" ", "_").replace("/", "_")
-        pdf_bytes = generate_pdf_retur_custom(df_retur_view, judul_pdf)
+        ph_pdf = tampil_loading_sepeda("Menyiapkan laporan PDF")
+        try:
+            pdf_bytes = generate_pdf_retur_custom(df_retur_view, judul_pdf)
+        finally:
+            ph_pdf.empty()
         st.download_button(
             label=f"Download Laporan PDF ({pilih_sup_filter})",
             data=pdf_bytes,
@@ -1580,64 +1679,68 @@ elif menu_pilihan == "List Retur":
         with col_r1:
             if st.button("Simpan Perubahan Data Retur", type="primary", use_container_width=True):
                 count_upd_retur = 0
-                for _, row in edited_df_retur.iterrows():
-                    orig_row = df_retur_view.loc[df_retur_view["id"] == row["id"]]
-                    if not orig_row.empty:
-                        orig = orig_row.iloc[0]
-                        new_qty = float(row["qty"])
-                        new_hpp = float(row["hpp"])
-                        new_total = new_qty * new_hpp
+                ph_load = tampil_loading_sepeda("Menyimpan perubahan data retur")
+                try:
+                    for _, row in edited_df_retur.iterrows():
+                        orig_row = df_retur_view.loc[df_retur_view["id"] == row["id"]]
+                        if not orig_row.empty:
+                            orig = orig_row.iloc[0]
+                            new_qty = float(row["qty"])
+                            new_hpp = float(row["hpp"])
+                            new_total = new_qty * new_hpp
 
-                        kode_edit = str(row["kode"] or "").strip()
-                        nama_edit = str(row["nama"] or "").strip()
+                            kode_edit = str(row["kode"] or "").strip()
+                            nama_edit = str(row["nama"] or "").strip()
 
-                        if not kode_edit or not nama_edit:
-                            st.warning(f"ID {row['id']}: Kode dan nama barang wajib diisi.")
-                            continue
+                            if not kode_edit or not nama_edit:
+                                st.warning(f"ID {row['id']}: Kode dan nama barang wajib diisi.")
+                                continue
 
-                        if new_qty <= 0:
-                            st.warning(f"ID {row['id']}: Qty harus lebih dari 0.")
-                            continue
+                            if new_qty <= 0:
+                                st.warning(f"ID {row['id']}: Qty harus lebih dari 0.")
+                                continue
 
-                        duplikat_edit = cek_retur_sudah_ada(
-                            kode_edit,
-                            nama_edit,
-                            tgl=str(orig.get("tgl_input", ""))[:10],
-                            exclude_id=int(row["id"])
-                        )
-
-                        if duplikat_edit is not None:
-                            st.error(
-                                f"ID {row['id']}: Kode + Nama + Tanggal sudah ada pada ID {duplikat_edit.get('id')}. "
-                                "Perubahan tidak disimpan agar data tidak dobel."
+                            duplikat_edit = cek_retur_sudah_ada(
+                                kode_edit,
+                                nama_edit,
+                                tgl=str(orig.get("tgl_input", ""))[:10],
+                                exclude_id=int(row["id"])
                             )
-                            continue
 
-                        if (
-                            kode_edit != str(orig.get("kode", "")).strip() or
-                            nama_edit != str(orig.get("nama", "")).strip() or
-                            new_qty != float(orig.get("qty", 0) or 0) or
-                            new_hpp != float(orig.get("hpp", 0) or 0) or
-                            str(row["ket"]) != str(orig.get("ket", "")) or
-                            str(row["ed"]) != str(orig.get("ed", "")) or
-                            str(row["supplier"]) != str(orig.get("supplier", "")) or
-                            str(row["status"]) != str(orig.get("status", ""))
-                        ):
-                            try:
-                                supabase.table("barang_retur").update({
-                                    "kode": kode_edit,
-                                    "nama": nama_edit,
-                                    "qty": int(new_qty),
-                                    "hpp": float(new_hpp),
-                                    "total": float(new_total),
-                                    "ket": str(row["ket"]),
-                                    "ed": str(row["ed"]),
-                                    "supplier": str(row["supplier"]),
-                                    "status": str(row["status"])
-                                }).eq("id", int(row["id"])).execute()
-                                count_upd_retur += 1
-                            except Exception as e:
-                                st.error(f"Gagal memperbarui ID {row['id']}: {e}")
+                            if duplikat_edit is not None:
+                                st.error(
+                                    f"ID {row['id']}: Kode + Nama + Tanggal sudah ada pada ID {duplikat_edit.get('id')}. "
+                                    "Perubahan tidak disimpan agar data tidak dobel."
+                                )
+                                continue
+
+                            if (
+                                kode_edit != str(orig.get("kode", "")).strip() or
+                                nama_edit != str(orig.get("nama", "")).strip() or
+                                new_qty != float(orig.get("qty", 0) or 0) or
+                                new_hpp != float(orig.get("hpp", 0) or 0) or
+                                str(row["ket"]) != str(orig.get("ket", "")) or
+                                str(row["ed"]) != str(orig.get("ed", "")) or
+                                str(row["supplier"]) != str(orig.get("supplier", "")) or
+                                str(row["status"]) != str(orig.get("status", ""))
+                            ):
+                                try:
+                                    supabase.table("barang_retur").update({
+                                        "kode": kode_edit,
+                                        "nama": nama_edit,
+                                        "qty": int(new_qty),
+                                        "hpp": float(new_hpp),
+                                        "total": float(new_total),
+                                        "ket": str(row["ket"]),
+                                        "ed": str(row["ed"]),
+                                        "supplier": str(row["supplier"]),
+                                        "status": str(row["status"])
+                                    }).eq("id", int(row["id"])).execute()
+                                    count_upd_retur += 1
+                                except Exception as e:
+                                    st.error(f"Gagal memperbarui ID {row['id']}: {e}")
+                finally:
+                    ph_load.empty()
                 if count_upd_retur > 0:
                     st.success(f"Berhasil memperbarui {count_upd_retur} data retur!")
                     rerun_app()
@@ -1648,11 +1751,15 @@ elif menu_pilihan == "List Retur":
                 if not selected_retur_ids:
                     st.warning("Pilih minimal satu ID retur yang ingin dihapus!")
                 else:
-                    for rid in selected_retur_ids:
-                        try:
-                            supabase.table("barang_retur").delete().eq("id", int(float(str(rid)))).execute()
-                        except (ValueError, TypeError, Exception):
-                            continue
+                    ph_load = tampil_loading_sepeda("Menghapus data retur")
+                    try:
+                        for rid in selected_retur_ids:
+                            try:
+                                supabase.table("barang_retur").delete().eq("id", int(float(str(rid)))).execute()
+                            except (ValueError, TypeError, Exception):
+                                continue
+                    finally:
+                        ph_load.empty()
                     st.success("Data retur terpilih berhasil dihapus!")
                     rerun_app()
 
@@ -1713,6 +1820,7 @@ elif menu_pilihan == "List Retur":
                 if file_nota_retur is None:
                     st.warning("Pilih file bukti nota terlebih dahulu.")
                 else:
+                    ph_load = tampil_loading_sepeda("Mengupload foto bukti nota")
                     try:
                         ext_nr = file_nota_retur.name.split(".")[-1].lower()
                         ts_nr = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1725,27 +1833,33 @@ elif menu_pilihan == "List Retur":
                         res_nr = supabase.storage.from_("bukti_pembelian").get_public_url(path_nr)
                         url_nr = extract_public_url(res_nr)
                         if not url_nr:
+                            ph_load.empty()
                             st.error("File terupload, tetapi link publik tidak berhasil dibuat. Pastikan bucket 'bukti_pembelian' bersifat Public.")
                         else:
                             supabase.table("barang_retur").update(
                                 {"link_bukti_nota": url_nr}
                             ).eq("id", id_nota).execute()
+                            ph_load.empty()
                             st.session_state["flash_nota_retur"] = f"Foto bukti nota untuk ID {id_nota} berhasil disimpan!"
                             rerun_app()
                     except Exception as e:
+                        ph_load.empty()
                         if "link_bukti_nota" in str(e):
                             st.error(pesan_kolom_nota)
                         else:
                             st.error(f"Gagal menyimpan foto bukti nota: {e}")
         with btn_n2:
             if st.button("Hapus Foto Bukti Nota", type="secondary", use_container_width=True, key="btn_hapus_nota_retur", disabled=not link_nota_lama):
+                ph_load = tampil_loading_sepeda("Menghapus foto bukti nota")
                 try:
                     supabase.table("barang_retur").update(
                         {"link_bukti_nota": ""}
                     ).eq("id", id_nota).execute()
+                    ph_load.empty()
                     st.session_state["flash_nota_retur"] = f"Foto bukti nota untuk ID {id_nota} dihapus."
                     rerun_app()
                 except Exception as e:
+                    ph_load.empty()
                     if "link_bukti_nota" in str(e):
                         st.error(pesan_kolom_nota)
                     else:
@@ -1843,6 +1957,7 @@ elif menu_pilihan == "Permintaan Barang":
                     "keterangan": str(p_keterangan).strip()
                 }
 
+                ph_load = tampil_loading_sepeda("Menyimpan permintaan barang")
                 try:
 
                     response = supabase.table(
@@ -1851,6 +1966,7 @@ elif menu_pilihan == "Permintaan Barang":
                         payload_permintaan
                     ).execute()
 
+                    ph_load.empty()
                     st.success(
                         "Permintaan barang berhasil disimpan!"
                     )
@@ -1859,6 +1975,7 @@ elif menu_pilihan == "Permintaan Barang":
 
                 except Exception as e:
 
+                    ph_load.empty()
                     st.error(
                         f"Gagal menyimpan permintaan barang: {e}"
                     )
@@ -1891,6 +2008,7 @@ elif menu_pilihan == "Permintaan Barang":
             key="filter_status_permintaan"
         )
 
+    ph_load_perm = tampil_loading_sepeda("Mengambil daftar permintaan barang")
     try:
 
         query_permintaan = supabase.table(
@@ -1907,6 +2025,7 @@ elif menu_pilihan == "Permintaan Barang":
             )
 
         response_permintaan = query_permintaan.execute()
+        ph_load_perm.empty()
 
         if response_permintaan.data:
 
@@ -2085,6 +2204,7 @@ elif menu_pilihan == "Permintaan Barang":
                             use_container_width=True
                         ):
 
+                            ph_load = tampil_loading_sepeda("Memperbarui status")
                             try:
 
                                 supabase.table(
@@ -2096,6 +2216,7 @@ elif menu_pilihan == "Permintaan Barang":
                                     selected_id
                                 ).execute()
 
+                                ph_load.empty()
                                 st.success(
                                     "Status berhasil diperbarui!"
                                 )
@@ -2104,6 +2225,7 @@ elif menu_pilihan == "Permintaan Barang":
 
                             except Exception as e:
 
+                                ph_load.empty()
                                 st.error(
                                     f"Gagal memperbarui status: {e}"
                                 )
@@ -2124,6 +2246,7 @@ elif menu_pilihan == "Permintaan Barang":
                             use_container_width=True
                         ):
 
+                            ph_load = tampil_loading_sepeda("Menghapus permintaan")
                             try:
 
                                 supabase.table(
@@ -2133,6 +2256,7 @@ elif menu_pilihan == "Permintaan Barang":
                                     selected_id
                                 ).execute()
 
+                                ph_load.empty()
                                 st.success(
                                     "Permintaan berhasil dihapus!"
                                 )
@@ -2141,6 +2265,7 @@ elif menu_pilihan == "Permintaan Barang":
 
                             except Exception as e:
 
+                                ph_load.empty()
                                 st.error(
                                     f"Gagal menghapus data: {e}"
                                 )
@@ -2159,6 +2284,7 @@ elif menu_pilihan == "Permintaan Barang":
 
     except Exception as e:
 
+        ph_load_perm.empty()
         st.error(
             f"Gagal mengambil data permintaan barang: {e}"
         )
@@ -2204,6 +2330,7 @@ elif menu_pilihan == "Input Pembelian":
                 if not i_invoice:
                     st.warning("Nomor faktur / atas nama rekening tidak boleh kosong!")
                 else:
+                    ph_load = tampil_loading_sepeda("Menyimpan data pembelian")
                     try:
                         public_url_nota = ""
                         public_url_bayar = ""
@@ -2259,6 +2386,7 @@ elif menu_pilihan == "Input Pembelian":
 
                         # coba insert; jika kolom tidak ada, fungsi helper akan menangani fallback
                         success, resp = insert_with_optional_columns("data_pembelian", payload_inv)
+                        ph_load.empty()
                         if success:
                             st.success("Data pembelian berhasil disimpan!")
                             rerun_app()
@@ -2266,6 +2394,7 @@ elif menu_pilihan == "Input Pembelian":
                             st.warning(str(resp))
                             rerun_app()
                     except Exception as e:
+                        ph_load.empty()
                         st.error(f"Gagal menyimpan data pembelian: {e}")
 
     # ================= TAB 2: EDIT / HAPUS PEMBELIAN =================
@@ -2366,6 +2495,7 @@ elif menu_pilihan == "Input Pembelian":
                         submit_delete = st.form_submit_button("Hapus Data Ini", type="secondary", use_container_width=True)
 
                     if submit_update:
+                        ph_load = tampil_loading_sepeda("Memperbarui data pembelian")
                         try:
                             public_url_nota = current_link_nota or ""
                             public_url_bayar = current_link_bayar or ""
@@ -2420,6 +2550,7 @@ elif menu_pilihan == "Input Pembelian":
                             }
 
                             success_upd, resp_upd = update_with_optional_columns("data_pembelian", payload_update, "id", selected_id)
+                            ph_load.empty()
                             if success_upd:
                                 st.success("Data pembelian berhasil diperbarui!")
                                 rerun_app()
@@ -2427,14 +2558,18 @@ elif menu_pilihan == "Input Pembelian":
                                 st.warning(str(resp_upd))
                                 rerun_app()
                         except Exception as e:
+                            ph_load.empty()
                             st.error(f"Gagal mengupdate data: {e}")
 
                     if submit_delete:
+                        ph_load = tampil_loading_sepeda("Menghapus data pembelian")
                         try:
                             supabase.table("data_pembelian").delete().eq("id", selected_id).execute()
+                            ph_load.empty()
                             st.success("Data pembelian berhasil dihapus!")
                             rerun_app()
                         except Exception as e:
+                            ph_load.empty()
                             st.error(f"Gagal menghapus data: {e}")
 
     st.divider()
@@ -2506,7 +2641,11 @@ elif menu_pilihan == "Data Supplier":
     df_sup_view = ambil_data_supplier(cari_sup)
 
     if not df_sup_view.empty:
-        pdf_sup_bytes = generate_pdf_supplier(df_sup_view, "Semua Supplier Aktif")
+        ph_pdf = tampil_loading_sepeda("Menyiapkan laporan PDF supplier")
+        try:
+            pdf_sup_bytes = generate_pdf_supplier(df_sup_view, "Semua Supplier Aktif")
+        finally:
+            ph_pdf.empty()
         st.download_button(
             label="Download Laporan PDF Data Supplier",
             data=pdf_sup_bytes,
@@ -2534,25 +2673,29 @@ elif menu_pilihan == "Data Supplier":
 
         if st.button("Simpan Perubahan Supplier", type="primary"):
             count_upd_sup = 0
-            for _, row in edited_df_sup.iterrows():
-                orig_row = df_sup_view.loc[df_sup_view["id"] == row["id"]]
-                if not orig_row.empty:
-                    orig = orig_row.iloc[0]
-                    try:
-                        if (
-                            str(row["nama_supplier"]) != str(orig.get("nama_supplier", "")) or
-                            float(row["tagihan"]) != float(orig.get("tagihan", 0) or 0) or
-                            str(row["sistem_bayar"]) != str(orig.get("sistem_bayar", ""))
-                        ):
-                            # update only allowed fields
-                            supabase.table("data_supplier").update({
-                                "nama_supplier": str(row["nama_supplier"]),
-                                "tagihan": float(row["tagihan"]),
-                                "sistem_bayar": str(row["sistem_bayar"])
-                            }).eq("id", int(row["id"])).execute()
-                            count_upd_sup += 1
-                    except Exception as e:
-                        st.error(f"Gagal memperbarui supplier ID {row['id']}: {e}")
+            ph_load = tampil_loading_sepeda("Menyimpan perubahan supplier")
+            try:
+                for _, row in edited_df_sup.iterrows():
+                    orig_row = df_sup_view.loc[df_sup_view["id"] == row["id"]]
+                    if not orig_row.empty:
+                        orig = orig_row.iloc[0]
+                        try:
+                            if (
+                                str(row["nama_supplier"]) != str(orig.get("nama_supplier", "")) or
+                                float(row["tagihan"]) != float(orig.get("tagihan", 0) or 0) or
+                                str(row["sistem_bayar"]) != str(orig.get("sistem_bayar", ""))
+                            ):
+                                # update only allowed fields
+                                supabase.table("data_supplier").update({
+                                    "nama_supplier": str(row["nama_supplier"]),
+                                    "tagihan": float(row["tagihan"]),
+                                    "sistem_bayar": str(row["sistem_bayar"])
+                                }).eq("id", int(row["id"])).execute()
+                                count_upd_sup += 1
+                        except Exception as e:
+                            st.error(f"Gagal memperbarui supplier ID {row['id']}: {e}")
+            finally:
+                ph_load.empty()
             if count_upd_sup > 0:
                 st.success(f"Berhasil memperbarui {count_upd_sup} data supplier!")
                 rerun_app()

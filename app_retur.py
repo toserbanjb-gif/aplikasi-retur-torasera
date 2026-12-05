@@ -1,6 +1,7 @@
 # app.py
 import datetime
 import re
+import time
 from io import BytesIO
 import html
 import pandas as pd
@@ -110,85 +111,81 @@ if "theme" not in st.session_state:
     st.session_state.theme = "Terang"
 
 # ==========================================
-# ANIMASI LOADING: ORANG NAIK SEPEDA
+# POPUP LOADING: ORANG NAIK SEPEDA MOTOR
 # ==========================================
-st.markdown(
-    """
-    <style>
-    .loading-sepeda-wrap {
-        position: relative;
-        width: 100%;
-        max-width: 420px;
-        height: 110px;
-        margin: 12px auto;
-        overflow: hidden;
-        color: #36415A;
-        border-bottom: 3px solid currentColor;
-    }
-    .loading-sepeda-wrap .sepeda {
-        position: absolute;
-        bottom: 4px;
-        left: -90px;
-        width: 80px;
-        animation: sepeda-jalan 3.2s linear infinite;
-    }
-    .loading-sepeda-wrap .roda {
-        transform-origin: center;
-        transform-box: fill-box;
-        animation: roda-putar 0.6s linear infinite;
-    }
-    .loading-sepeda-wrap .kaki {
-        transform-origin: 50px 52px;
-        animation: kaki-kayuh 0.6s linear infinite;
-    }
-    .loading-sepeda-wrap .badan {
-        animation: badan-goyang 0.6s ease-in-out infinite;
-    }
-    .loading-teks { text-align:center; font-size:13px; color:#64748B; margin-top:-4px; }
-    .loading-teks span { animation: titik-kedip 1.2s infinite; }
-    .loading-teks span:nth-child(2) { animation-delay: .2s; }
-    .loading-teks span:nth-child(3) { animation-delay: .4s; }
+# Ganti ikon sesuai selera: "🏍️" (motor) atau "🚴" (sepeda)
+IKON_LOADING = "🏍️"
+# Kalau motor menghadap ke arah yang salah, ganti ke "scaleX(-1)" (dibalik) atau "none"
+BALIK_IKON = "none"
 
-    @keyframes sepeda-jalan { from { left: -90px; } to { left: 105%; } }
-    @keyframes roda-putar   { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes kaki-kayuh   { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes badan-goyang { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-    @keyframes titik-kedip  { 0%,80%,100% { opacity: .2; } 40% { opacity: 1; } }
+st.markdown(
+    f"""
+    <style>
+    .loading-overlay {{
+        position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(15, 23, 42, 0.55);
+        z-index: 2147483000;
+        display: flex; align-items: center; justify-content: center;
+    }}
+    .loading-card {{
+        background: #FFFFFF; color: #0F172A;
+        border-radius: 16px; padding: 22px 26px;
+        width: min(380px, 90vw); text-align: center;
+        box-shadow: 0 20px 50px rgba(0,0,0,.35);
+        font-family: 'Inter', sans-serif;
+    }}
+    .loading-jalan {{
+        position: relative; height: 70px; overflow: hidden;
+        border-bottom: 3px dashed #36415A; margin-bottom: 10px;
+    }}
+    .loading-kendaraan {{
+        position: absolute; bottom: 2px; left: -70px;
+        font-size: 48px; line-height: 1;
+        animation: lk-jalan 2.2s linear infinite;
+    }}
+    .loading-kendaraan span {{
+        display: inline-block; transform: {BALIK_IKON};
+        animation: lk-getar .25s ease-in-out infinite;
+    }}
+    .loading-teks {{ font-size: 14px; font-weight: 600; }}
+    .loading-teks i {{ font-style: normal; animation: lk-kedip 1.2s infinite; }}
+    .loading-teks i:nth-child(2) {{ animation-delay: .2s; }}
+    .loading-teks i:nth-child(3) {{ animation-delay: .4s; }}
+    @keyframes lk-jalan {{ from {{ left: -70px; }} to {{ left: 100%; }} }}
+    @keyframes lk-getar {{ 0%,100% {{ transform: translateY(0) {BALIK_IKON if BALIK_IKON != "none" else ""}; }} 50% {{ transform: translateY(-3px) {BALIK_IKON if BALIK_IKON != "none" else ""}; }} }}
+    @keyframes lk-kedip {{ 0%,80%,100% {{ opacity: .2; }} 40% {{ opacity: 1; }} }}
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-_SVG_SEPEDA_RAW = """
-<svg class="sepeda" viewBox="0 0 100 70" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-  <g class="roda"><circle cx="20" cy="52" r="14"/><line x1="20" y1="38" x2="20" y2="66"/><line x1="6" y1="52" x2="34" y2="52"/></g>
-  <g class="roda"><circle cx="80" cy="52" r="14"/><line x1="80" y1="38" x2="80" y2="66"/><line x1="66" y1="52" x2="94" y2="52"/></g>
-  <polyline points="20,52 38,30 70,30 80,52"/>
-  <polyline points="38,30 50,52 70,30"/>
-  <line x1="34" y1="26" x2="42" y2="26"/>
-  <polyline points="70,30 68,20 76,20"/>
-  <g class="kaki"><line x1="50" y1="52" x2="50" y2="60"/><circle cx="50" cy="62" r="2" fill="currentColor"/></g>
-  <g class="badan">
-    <circle cx="44" cy="8" r="6"/>
-    <line x1="42" y1="15" x2="38" y2="28"/>
-    <polyline points="42,17 58,20 70,20"/>
-    <polyline points="38,28 50,40 50,52"/>
-  </g>
-</svg>
-"""
-# dijadikan satu baris supaya tidak terbaca sebagai blok kode oleh markdown
-SVG_SEPEDA = " ".join(_SVG_SEPEDA_RAW.split())
+
+class _PopupLoading:
+    """Pembungkus placeholder. .empty() menunggu sampai popup tampil minimal 'min_detik' agar terlihat."""
+    def __init__(self, ph, min_detik):
+        self.ph = ph
+        self.min_detik = min_detik
+        self.t0 = time.time()
+
+    def empty(self):
+        sisa = self.min_detik - (time.time() - self.t0)
+        if sisa > 0:
+            time.sleep(sisa)
+        self.ph.empty()
 
 
-def tampil_loading_sepeda(teks="Memuat data"):
-    """Tampilkan animasi orang naik sepeda. Kembalikan placeholder; hapus dengan ph.empty()."""
+def tampil_loading_sepeda(teks="Memuat data", min_detik=1.2):
+    """Tampilkan popup loading orang naik motor/sepeda di tengah layar.
+    Hapus dengan ph.empty(). Popup tampil minimal 'min_detik' detik supaya selalu terlihat."""
     ph = st.empty()
     ph.markdown(
-        f"<div class='loading-sepeda-wrap'>{SVG_SEPEDA}</div>"
-        f"<div class='loading-teks'>{html.escape(str(teks))}<span>.</span><span>.</span><span>.</span></div>",
+        "<div class='loading-overlay'><div class='loading-card'>"
+        f"<div class='loading-jalan'><div class='loading-kendaraan'><span>{IKON_LOADING}</span></div></div>"
+        f"<div class='loading-teks'>{html.escape(str(teks))}<i>.</i><i>.</i><i>.</i></div>"
+        "</div></div>",
         unsafe_allow_html=True,
     )
-    return ph
+    return _PopupLoading(ph, min_detik)
 
 # ==========================================
 # LOGIN (wajib login sebelum menu apa pun tampil)
@@ -251,7 +248,7 @@ def _ambil_tabel_cache(nama_tabel: str):
 
 def _ambil_tabel(nama_tabel: str):
     """Ambil data tabel (pakai cache). Animasi sepeda tampil selama data diambil."""
-    ph = tampil_loading_sepeda(f"Mengambil data {nama_tabel}")
+    ph = tampil_loading_sepeda(f"Mengambil data {nama_tabel}", min_detik=0)
     try:
         return _ambil_tabel_cache(nama_tabel)
     finally:
@@ -619,6 +616,13 @@ with st.sidebar:
     st.markdown("<div class='small-muted' style='margin-top:8px'>Tips: Gunakan fitur 'Download' untuk simpan laporan PDF.</div>", unsafe_allow_html=True)
     st.markdown("<div class='small-muted' style='margin-top:14px'>Lisensi © 2026 By Ridwan Sumardi Developer</div>", unsafe_allow_html=True)
 
+# --- POPUP LOADING SAAT PINDAH MENU ---
+if st.session_state.get("menu_terakhir") != menu_pilihan:
+    if "menu_terakhir" in st.session_state:
+        _ph_menu = tampil_loading_sepeda(f"Membuka menu {menu_pilihan}", min_detik=0.9)
+        _ph_menu.empty()
+    st.session_state["menu_terakhir"] = menu_pilihan
+
 # --- CSS DINAMIS BERDASARKAN TEMA ---
 if st.session_state.theme == "Gelap":
     st.markdown('''
@@ -627,8 +631,8 @@ if st.session_state.theme == "Gelap":
         [data-testid="stSidebar"] { background-color: #111A2E; }
         [data-testid="stHeader"] { background: transparent; }
         .stButton>button, .stDownloadButton>button, [data-testid="stFormSubmitButton"]>button { border-color: #5B6A8C !important; }
-        .loading-sepeda-wrap { color: #F8FAFC; }
-        .loading-teks { color: #CBD5E1; }
+        .loading-card { background: #111A2E !important; color: #F8FAFC !important; }
+        .loading-jalan { border-bottom-color: #F8FAFC !important; }
         </style>
     ''', unsafe_allow_html=True)
     plotly_template = "plotly_dark"
@@ -2008,7 +2012,7 @@ elif menu_pilihan == "Permintaan Barang":
             key="filter_status_permintaan"
         )
 
-    ph_load_perm = tampil_loading_sepeda("Mengambil daftar permintaan barang")
+    ph_load_perm = tampil_loading_sepeda("Mengambil daftar permintaan barang", min_detik=0)
     try:
 
         query_permintaan = supabase.table(
